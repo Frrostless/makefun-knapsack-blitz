@@ -203,7 +203,10 @@ def solve(ws, vs, W):
     m = len(cws)
     core_tw = sum(cws)
     core_tv = sum(cvs)
-    weff = cap0 if cap0 < core_tw else core_tw
+    if cap0 >= core_tw:
+        tot = fiv + core_tv
+        return tot if tot > best else best
+    weff = cap0
     cap_est = m * (weff + 1) * (core_tv.bit_length() + 1) * 0.00067
     val_est = m * (core_tv + 1) * (core_tw.bit_length() + 2) * 0.0007
     groups = None
@@ -224,7 +227,7 @@ def solve(ws, vs, W):
     dp_est = min(cap_est, val_est, mitm_est)
     mr = mitm_est <= cap_est and mitm_est <= val_est
     if not (m >= 55 and dp_est <= 25000) and not (mr and m >= 26 and fiw == 0 and m == n):
-        budget = min(150000, max(1500, int(dp_est * 0.5 / 0.6)))
+        budget = min(150000, max(1500, int(dp_est * 0.4)))
         if mr and m >= 24 and budget > 1500:
             budget = 1500
         r = dfs(cws, cvs, cap0, fiv, best, budget)
@@ -287,7 +290,10 @@ def prune_dict(ws, vs, W):
 "swarval": '''
 def swar_val(ws, vs, W):
     V = sum(vs)
-    L = sum(ws).bit_length() + 2
+    S = sum(ws)
+    if W > S:
+        W = S
+    L = S.bit_length() + 2
     LM = (1 << L) - 1
     ALL = (1 << (L * (V + 1))) - 1
     ONES = ALL // LM
@@ -345,7 +351,6 @@ def valdp_dc(groups, V, W):
 ''',
 "mitm": '''
 def mitm(cws, cvs, cap0):
-    from functools import partial
     m = len(cws)
     half = m // 2
     SH = max(40, sum(cvs).bit_length())
@@ -381,8 +386,13 @@ def mitm(cws, cvs, cap0):
         left, right = right, left
     rw = [c >> SH for c in right]
     rv = [c & MASK for c in right]
-    idx = list(map(partial(bisect_right, rw), [cap0 - (c >> SH) for c in left]))
-    return max((c & MASK) + rv[i - 1] for c, i in zip(left, idx))
+    br = bisect_right
+    best = 0
+    for c in left:
+        s = (c & MASK) + rv[br(rw, cap0 - (c >> SH)) - 1]
+        if s > best:
+            best = s
+    return best
 ''',
 }
 
@@ -397,10 +407,10 @@ def main():
     name = next(f for f in os.listdir(in_dir) if f.endswith(".in"))
     data = open(os.path.join(in_dir, name), "rb").read()
     nums = None
-    if len(data) >= 200000:
+    if len(data) >= 30000:
         try:
             import json
-            nums = json.loads(b"[" + data.replace(b"\n", b",").replace(b" ", b",").rstrip(b",") + b"]")
+            nums = json.loads(b"[" + data.translate(bytes.maketrans(b"\n ", b",,")).rstrip(b",") + b"]")
         except Exception:
             nums = None
     if nums is None:
