@@ -16,6 +16,88 @@ import sys
 from bisect import bisect_right
 
 
+def _dc_group(A, pref, cnt, maximize):
+    """B[t] = opt_{j in [t-cnt, t]} A[j] + pref[t-j]; pref concave/convex
+    makes the arg-opt monotone, so divide & conquer gives O(m log m)."""
+    m = len(A)
+    B = [0] * m
+
+    def solve(lo, hi, olo, ohi):
+        if lo > hi:
+            return
+        mid = (lo + hi) // 2
+        jlo = mid - cnt
+        if jlo < olo:
+            jlo = olo
+        jhi = mid if mid < ohi else ohi
+        best = None
+        bj = jlo
+        if maximize:
+            for j in range(jlo, jhi + 1):
+                val = A[j] + pref[mid - j]
+                if best is None or val > best:
+                    best = val
+                    bj = j
+        else:
+            for j in range(jlo, jhi + 1):
+                val = A[j] + pref[mid - j]
+                if best is None or val < best:
+                    best = val
+                    bj = j
+        B[mid] = best
+        solve(lo, mid - 1, olo, bj)
+        solve(mid + 1, hi, bj, ohi)
+
+    solve(0, m - 1, 0, m - 1)
+    return B
+
+
+def _grouped_dp(items, size, by_weight, maximize, sentinel):
+    """Grouped DP: items sharing the DP-axis key are applied in one
+    D&C transition using prefix sums of the best partners."""
+    groups = {}
+    for w, v in items:
+        key, other = (w, v) if by_weight else (v, w)
+        if key in groups:
+            groups[key].append(other)
+        else:
+            groups[key] = [other]
+    dp = [sentinel] * (size + 1)
+    dp[0] = 0
+    for key, others in groups.items():
+        others.sort(reverse=maximize)
+        cnt = size // key
+        if cnt > len(others):
+            cnt = len(others)
+        pref = [0] * (cnt + 1)
+        s = 0
+        for i in range(cnt):
+            s += others[i]
+            pref[i + 1] = s
+        ndp = dp[:]
+        for r in range(key):
+            A = dp[r::key]
+            if len(A) > 1:
+                B = _dc_group(A, pref, cnt, maximize)
+                ndp[r::key] = B
+        dp = ndp
+    return dp
+
+
+def solve_capacity_grouped(items, W):
+    dp = _grouped_dp(items, W, True, True, -10 ** 18)
+    return max(dp)
+
+
+def solve_value_grouped(items, W, V):
+    dp = _grouped_dp(items, V, False, False, W + 1)
+    best = 0
+    for val in range(V + 1):
+        if dp[val] <= W:
+            best = val
+    return best
+
+
 def solve_capacity(items, W):
     # exact-weight semantics: dp[c] = max value with total weight exactly c
     NEG = -10 ** 18
@@ -97,14 +179,26 @@ def solve_case(items, W):
     if total_w <= W:
         return total_v
     n = len(usable)
-    cap_cost = n * W
-    val_cost = n * total_v
-    mitm_cost = (1 << ((n + 1) // 2)) if n <= 34 else None
+    # grouped variants cost ~ distinct_keys * axis * log(axis); the
+    # constant below is a rough per-element factor vs the plain DP.
+    distinct_w = len({w for w, _ in usable})
+    distinct_v = len({v for _, v in usable})
+    cap_plain = n * W
+    cap_grouped = distinct_w * W * 24
+    val_plain = n * total_v
+    val_grouped = distinct_v * total_v * 24
+    cap_cost = cap_plain if cap_plain < cap_grouped else cap_grouped
+    val_cost = val_plain if val_plain < val_grouped else val_grouped
+    mitm_cost = (1 << ((n + 1) // 2)) * 8 if n <= 34 else None
     if mitm_cost is not None and mitm_cost <= cap_cost and mitm_cost <= val_cost:
         return solve_mitm(usable, W)
     if cap_cost <= val_cost:
+        if cap_grouped < cap_plain:
+            return solve_capacity_grouped(usable, W)
         usable.sort()
         return solve_capacity(usable, W)
+    if val_grouped < val_plain:
+        return solve_value_grouped(usable, W, total_v)
     usable.sort(key=lambda x: x[1])
     return solve_value(usable, W, total_v)
 
