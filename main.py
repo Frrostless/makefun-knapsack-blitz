@@ -9,15 +9,22 @@ from operator import truediv
 
 _H = {
 "core": '''
+_SWC = {}
+
 def swar_cap(ws, vs, W):
     L = sum(vs).bit_length() + 1
-    LM = (1 << L) - 1
-    ALL = (1 << (L * (W + 1))) - 1
-    ONES = ALL // LM
-    HM = ONES << (L - 1)
+    key = (L, W)
+    ent = _SWC.get(key) if W <= 65536 else None
+    if ent is None:
+        LM = (1 << L) - 1
+        ALL = (1 << (L * (W + 1))) - 1
+        ONES = ALL // LM
+        ent = (LM, ALL, ONES, ONES << (L - 1), {})
+        if W <= 65536:
+            _SWC[key] = ent
+    LM, ALL, ONES, HM, keep = ent
     g = L - 1
     X = 0
-    keep = {}
     for w, v in zip(ws, vs):
         e = keep.get(w)
         if e is None:
@@ -70,6 +77,8 @@ def solve(ws, vs, W):
     if sum(ws) <= W:
         return sum(vs)
     n0 = len(ws)
+    if n0 <= 24 and W <= 4096 and max(ws) <= W and n0 * W * (sum(vs).bit_length() + 1) <= 9000:
+        return swar_cap(ws, vs, W)
     if n0 > 300 and W <= 8192 and n0 * 8 > W:
         _load("bucket")
         ws, vs, tw, tv = bucket_prune(ws, vs, W)
@@ -227,7 +236,7 @@ def solve(ws, vs, W):
     dp_est = min(cap_est, val_est, mitm_est)
     mr = mitm_est <= cap_est and mitm_est <= val_est
     if not (m >= 55 and dp_est <= 25000) and not (mr and m >= 26 and fiw == 0 and m == n):
-        budget = min(150000, max(1500, int(dp_est * 0.4)))
+        budget = min(150000, max(4000, int(dp_est * 1.5)))
         if mr and m >= 24 and budget > 1500:
             budget = 1500
         r = dfs(cws, cvs, cap0, fiv, best, budget)
@@ -363,17 +372,8 @@ def mitm(cws, cvs, cap0):
             shifted = [c + d for c in codes[:idx]]
             merged = []
             app = merged.append
-            i = j = 0
-            nc = len(codes)
-            ns = len(shifted)
             bv = -1
-            while i < nc or j < ns:
-                if j >= ns or (i < nc and codes[i] <= shifted[j]):
-                    c = codes[i]
-                    i += 1
-                else:
-                    c = shifted[j]
-                    j += 1
+            for c in sorted(codes + shifted):
                 vv = c & MASK
                 if vv > bv:
                     app(c)
@@ -406,15 +406,7 @@ def main():
     out_dir = os.environ.get("KNAP_OUTPUT") or "/output"
     name = next(f for f in os.listdir(in_dir) if f.endswith(".in"))
     data = open(os.path.join(in_dir, name), "rb").read()
-    nums = None
-    if len(data) >= 30000:
-        try:
-            import json
-            nums = json.loads(b"[" + data.translate(bytes.maketrans(b"\n ", b",,")).rstrip(b",") + b"]")
-        except Exception:
-            nums = None
-    if nums is None:
-        nums = list(map(int, data.split()))
+    nums = list(map(int, data.split()))
     out = []
     app = out.append
     pos = 1
